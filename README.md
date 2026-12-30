@@ -1,7 +1,7 @@
 # MyGPI MCP server (`mygpi-mcp` v1)
 
 MCP (stdio) wrapper around MyGPI's private portal API (`https://mgapi.mygpi.ge/api`),
-recovered in `../live-api.md`. 41 tools: reads for policies/payments/claims/bookings/
+recovered in `../live-api.md`. 42 tools: reads for policies/payments/claims/bookings/
 expenses/referrals/appeals/communications/documents, plus guarded writes for booking,
 attachment upload and reimbursement.
 
@@ -188,6 +188,38 @@ one-level-nested `[[attachment]]` value is flattened. Invalid `product` or empty
 against a live capture. Pass `data[0]` from the upload response straight into
 `submit_claim(uploaded_files=[...])`; `normalize_uploaded_files` flattens one
 level of list nesting so both `[rec]` and `[[rec]]` work.
+
+## Editing a claim (`add_claim_documents`)
+
+Adds documents to an **existing** claim, the way the portal's "edit claim" button does it:
+the wizard re-opens with the claim's own `claimNo` and an empty file list, uploads the new
+files (`POST /attachment/add`) and re-submits through `POST /compensation` carrying **only the
+new files**. The body is rebuilt from `GET /compensation/claim-detail` with the portal's own
+mapping, quirks included (holder re-created with a random guid and id 0, first/last name from
+splitting `policyHolder`, gender hard-coded to 2); `tests/fixtures/claim_edit_stomatology.json`
+is an anonymised copy of a live capture and the test asserts byte-for-byte structural equality.
+
+```
+claim_details(claim_number, type_id)                       -> status, attachments
+add_claim_documents(claim_number, type_id, [paths])        # dry-run: reads only, shows scrubbed body
+add_claim_documents(..., backup_dir="/safe/dir", confirm=true)
+```
+
+- **Dry-run exception:** unlike the other writes it performs two read-only GETs (claim detail,
+  person record), because the preview body is built from them. It never uploads or posts.
+- Editable only in claim status 1 (sent) or 3 (needs editing). `type_id` must equal the claim's
+  `applicationType`: **4 stomatology** (shape verified live), **1 medical** (derived from the SPA
+  code, never captured; `confirm` needs `allow_unverified=true`). Guarantee letters: unsupported.
+- `confirm=true` order: optional backup of existing attachments -> upload every file (any failure
+  aborts **before** the edit) -> `POST /compensation` -> poll result -> re-read the claim and report
+  `verification` (attachments before/after). If the server turned out to *replace* the list instead
+  of appending, the result carries a `warning`.
+- Prefer JPEG/PDF. The portal's browser uploader recompresses PNGs heavily (1.3 MB -> 86 KB seen);
+  this tool uploads the bytes unchanged.
+- `scripts/net_recorder.js` is how the shape was captured: inject it with
+  `Page.addScriptToEvaluateOnNewDocument`; it logs portal API calls to `localStorage.__net` (never
+  tokens/cookies) and, with `localStorage.__net_cfg = {"block": ["POST /api/compensation"]}`
+  (anchored regexes over `METHOD /path`), records a write and does not send it.
 
 ## Booking / claim recipes
 

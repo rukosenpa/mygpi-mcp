@@ -146,3 +146,124 @@ def build_multipart(p: Path, payload: bytes, boundary: str, content_type: str) -
     head = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
             f"filename=\"{p.name}\"\r\nContent-Type: {content_type}\r\n\r\n").encode()
     return head + payload + f"\r\n--{boundary}--\r\n".encode()
+
+
+# ---------------------------------------------------------------------------
+# Editing an existing claim (adding documents)
+#
+# The portal's "edit claim" button reopens the claim wizard with the claim's own
+# `claimNo` and an EMPTY list of uploaded files; the final `POST /compensation`
+# then carries only the newly uploaded files (observed live, stomatology claim,
+# summary step; see tests/fixtures/claim_edit_stomatology.json). Everything else
+# is re-derived from GET /compensation/claim-detail by the portal's own mapper
+# (`MedicalClaim/Stomatology ... .map(claimDetail)` in the SPA bundle), including
+# its quirks, which are reproduced here on purpose:
+#   - the holder is re-created as a client-side random guid, id 0;
+#   - first/last name come from splitting `policyHolder` on a space
+#     (shift() / pop()), so a "Surname Name" holder is stored swapped;
+#   - gender is hard-coded to 2 (the SPA's `Gender.Female`);
+#   - top-level `client` = GET /person/getpersonwithcontactinfo with `guid` swapped for
+#     yet another random guid (all other fields identical, checked against a live capture).
+
+from .wizard_states import STOMATOLOGY_EDIT as _STOMATOLOGY_EDIT_WIZARD_STATE
+import copy
+import uuid
+
+# claim-detail `applicationType` -> `product` of POST /compensation.
+# Verified live: 4 (stomatology) -> 2.  1 (medical) is derived from the SPA
+# code only and has never been captured.
+EDIT_PRODUCT_BY_TYPE = {4: 2, 1: 1}
+EDIT_VERIFIED_TYPES = (4,)
+# claimStatusId values whose rows show the portal's edit icon:
+# 1 sent, 3 needs editing.  (2 received, 4 refused, 7 approved, 8 in review: no.)
+EDITABLE_STATUS_IDS = (1, 3)
+# `bankAccountDataTypeId` the wizard sent when the account was picked from the
+# saved list (captured). Not derivable from claim-detail.
+DEFAULT_BANK_ACCOUNT_DATA_TYPE_ID = 3
+MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024  # the wizard states "20MB"
+
+
+def _quick_compensation_from_detail(detail: dict) -> list | None:
+    items = detail.get("quickCompensationList")
+    if items is None:
+        return None
+    return [{
+        "name": [" " + s.get("serviceName", "") for s in (q.get("medicalServices") or [])],
+        "appointmentServiceId": q.get("appointmentServiceId"),
+        "medicalServiceGroupId": q.get("medicalServiceGroupId"),
+        "medicalServiceTypeId": q.get("medicalServiceTypeId"),
+        "medicalServices": q.get("medicalServices"),
+        "medicalServiceSubGroupId": q.get("medicalServiceSubGroupId"),
+        "medicalServiceTypeName": q.get("medicalServiceTypeName"),
+    } for q in items]
+
+
+def check_claim_editable(detail: dict, type_id: int) -> str | None:
+    """Return an error message when `detail` must not be edited, else None."""
+    if not isinstance(detail, dict) or not detail.get("claimNo"):
+        return "claim-detail returned no claim"
+    if detail.get("applicationType") != type_id:
+        return (f"type_id {type_id} does not match the claim's applicationType "
+                f"{detail.get('applicationType')}")
+    if type_id not in EDIT_PRODUCT_BY_TYPE:
+        return (f"editing claims of type {type_id} is not supported "
+                f"(supported: {sorted(EDIT_PRODUCT_BY_TYPE)})")
+    status = detail.get("claimStatusId")
+    if status not in EDITABLE_STATUS_IDS:
+        return (f"claim status {status} ({detail.get('claimStatus')}) is not editable; "
+                f"the portal offers edit only for status ids {list(EDITABLE_STATUS_IDS)}")
+    return None
+
+
+def build_claim_edit_application(detail: dict, uploaded_files: list, client: dict,
+                                 comment: str | None = None,
+                                 bank_account_data_type_id: int = DEFAULT_BANK_ACCOUNT_DATA_TYPE_ID,
+                                 guid: str | None = None,
+                                 client_guid: str | None = None) -> dict | None:
+    """Build the POST /compensation body that adds `uploaded_files` to the claim
+    described by `detail` (raw GET /compensation/claim-detail data).
+    Returns None for unusable input; callers run `check_claim_editable` first."""
+    files = normalize_uploaded_files(uploaded_files)
+    product = EDIT_PRODUCT_BY_TYPE.get(detail.get("applicationType"))
+    if files is None or product is None or not isinstance(client, dict):
+        return None
+    guid = guid or str(uuid.uuid4())
+    # The portal's top-level `client` is the person record with its guid replaced by a
+    # third client-side random guid (differs from the holder guid and the record's own).
+    client = {**client, "guid": client_guid or str(uuid.uuid4())}
+    holder = (detail.get("policyHolder") or "").split(" ")
+    mobile = detail.get("mobile")
+    quick = _quick_compensation_from_detail(detail) if product == 1 else None
+    person = {
+        "id": 0, "guid": guid, "citizenship": 0,
+        "personalNumber": detail.get("policyHolderPersonalNo"),
+        "birthDate": detail.get("paymentReceiverBirthDate"),
+        "firstName": holder[0], "lastName": holder[-1],
+        "firstNameEn": "", "lastNameEn": "", "gender": 2,
+        "contactInfo": {"mobile": mobile, "email": "", "city": 0, "address": ""},
+        "additional": {"isPoliticallyActive": False, "position": "", "jobType": "",
+                       "relationStatus": ""},
+    }
+    save_model = {
+        "claimNo": detail["claimNo"], "policyID": detail.get("policyId"),
+        "policyNumber": detail.get("policyNo"), "people": [person],
+        "recipient": guid, "holder": guid,
+        "policyHolderID": detail.get("policyHolderId"),
+        "recipientID": detail.get("policyHolderId"),
+        "bankAccountNumber": detail.get("bankAccountString"),
+        "bankAccountDataTypeId": bank_account_data_type_id,
+        "bankAccountId": detail.get("bankAccountId") or 0,
+        "compensationType": 1 if quick else 2, "totalAmount": 0,
+        "isContactMenegerToClient": False,
+        "isExternalInsurer": bool(detail.get("hasOtherInsuranceCompanyPolicy")),
+        "uploadedFiles": files, "fileUploadComment": comment or None,
+        "mobile": mobile, "clientTransactionID": None,
+    }
+    if product == 1:
+        save_model["quickCompensationList"] = quick if quick is not None else []
+    if "OtherInsuranceCompanyId" in detail:
+        save_model["externalInsurerID"] = detail["OtherInsuranceCompanyId"]
+    wizard = (copy.deepcopy(_STOMATOLOGY_EDIT_WIZARD_STATE) if product == 2
+              else build_wizard_state())
+    return {"currency": 1, "product": product, "saveModel": save_model,
+            "wizardState": wizard, "client": client, "IsWeb": True}

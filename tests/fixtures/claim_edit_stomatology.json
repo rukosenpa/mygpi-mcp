@@ -1,0 +1,293 @@
+{
+ "detail": {
+  "applicationType": 4,
+  "claimNo": "EMD 000001/26",
+  "claimStatusId": 3,
+  "policyNo": "PPMED 0000000/26",
+  "policyId": 1000001,
+  "policyHolderId": 2000001,
+  "policyHolder": "გვარი სახელი",
+  "policyHolderPersonalNo": "00 0000000",
+  "paymentReceiverBirthDate": "1990-01-01T00:00:00",
+  "mobile": "555000111",
+  "bankAccountString": "GE00TB0000000000000001",
+  "bankAccountId": 5,
+  "hasOtherInsuranceCompanyPolicy": false,
+  "quickCompensationList": null,
+  "attachmentFiles": []
+ },
+ "client": {
+  "id": 2000001,
+  "guid": "00000000-0000-4000-8000-000000000002",
+  "personalNumber": "00 0000000",
+  "birthDate": "1990-01-01T00:00:00",
+  "firstName": "სახელი",
+  "lastName": "გვარი",
+  "firstNameEn": "name ",
+  "lastNameEn": "surname",
+  "isPhysicalPerson": true,
+  "gender": 1,
+  "citizenship": 185,
+  "contactInfo": {
+   "email": "user@example.com",
+   "mobile": "555000111",
+   "address": "თბილისი"
+  },
+  "personBankAccounts": [],
+  "personLegalType": {
+   "isVip": false
+  },
+  "fullName": "გვარი სახელი",
+  "fullNameEng": "surname name "
+ },
+ "guid": "00000000-0000-4000-8000-000000000001",
+ "uploaded_files": [
+  {
+   "id": 9001,
+   "fileName": "ct_panorama_1.jpg",
+   "fileExtenction": ".jpg",
+   "length": 295822
+  },
+  {
+   "id": 9002,
+   "fileName": "ct_panorama_2.jpg",
+   "fileExtenction": ".jpg",
+   "length": 267868
+  }
+ ],
+ "expected": {
+  "currency": 1,
+  "product": 2,
+  "saveModel": {
+   "claimNo": "EMD 000001/26",
+   "policyID": 1000001,
+   "policyNumber": "PPMED 0000000/26",
+   "people": [
+    {
+     "id": 0,
+     "guid": "00000000-0000-4000-8000-000000000001",
+     "citizenship": 0,
+     "personalNumber": "00 0000000",
+     "birthDate": "1990-01-01T00:00:00",
+     "firstName": "გვარი",
+     "lastName": "სახელი",
+     "firstNameEn": "",
+     "lastNameEn": "",
+     "gender": 2,
+     "contactInfo": {
+      "mobile": "555000111",
+      "email": "",
+      "city": 0,
+      "address": ""
+     },
+     "additional": {
+      "isPoliticallyActive": false,
+      "position": "",
+      "jobType": "",
+      "relationStatus": ""
+     }
+    }
+   ],
+   "recipient": "00000000-0000-4000-8000-000000000001",
+   "holder": "00000000-0000-4000-8000-000000000001",
+   "policyHolderID": 2000001,
+   "recipientID": 2000001,
+   "bankAccountNumber": "GE00TB0000000000000001",
+   "bankAccountDataTypeId": 3,
+   "bankAccountId": 5,
+   "compensationType": 2,
+   "totalAmount": 0,
+   "isContactMenegerToClient": false,
+   "isExternalInsurer": false,
+   "uploadedFiles": [
+    {
+     "id": 9001,
+     "fileName": "ct_panorama_1.jpg",
+     "fileExtenction": ".jpg",
+     "length": 295822
+    },
+    {
+     "id": 9002,
+     "fileName": "ct_panorama_2.jpg",
+     "fileExtenction": ".jpg",
+     "length": 267868
+    }
+   ],
+   "fileUploadComment": null,
+   "mobile": "555000111",
+   "clientTransactionID": null
+  },
+  "wizardState": {
+   "stepHistory": [
+    {
+     "stepName": "recipient",
+     "stepValue": {
+      "subStepName": "recipient",
+      "state": "set"
+     }
+    },
+    {
+     "stepName": "recipient",
+     "stepValue": {
+      "subStepName": "recipient-bank-accaount",
+      "state": "set"
+     }
+    },
+    {
+     "stepName": "summary",
+     "stepValue": {
+      "subStepName": "summary",
+      "state": "set"
+     }
+    }
+   ],
+   "root": "compensation",
+   "stepOrder": {
+    "policies/policies": {
+     "next": "policies/holderInfo"
+    },
+    "policies/holderInfo": {
+     "next": "quick-compensation/file-upload"
+    },
+    "quick-compensation/file-upload": {
+     "prev": "policies/holderInfo",
+     "next": "recipient/recipient"
+    },
+    "recipient/recipient": {
+     "prev": "quick-compensation/file-upload",
+     "next": "recipient/recipient-bank-accaount"
+    },
+    "recipient/recipient-bank-accaount": {
+     "prev": "recipient/recipient",
+     "next": "summary/summary"
+    },
+    "summary/summary": {
+     "prev": "recipient/recipient-bank-accaount"
+    }
+   },
+   "stepNames": {
+    "policies/policies": {
+     "stepName": "policies",
+     "subStepName": "policies"
+    },
+    "policies/holderInfo": {
+     "stepName": "policies",
+     "subStepName": "holderInfo"
+    },
+    "quick-compensation/file-upload": {
+     "stepName": "quick-compensation",
+     "subStepName": "file-upload"
+    },
+    "recipient/recipient": {
+     "stepName": "recipient",
+     "subStepName": "recipient"
+    },
+    "recipient/recipient-bank-accaount": {
+     "stepName": "recipient",
+     "subStepName": "recipient-bank-accaount"
+    },
+    "recipient/recipient-bank-card": {
+     "stepName": "recipient",
+     "subStepName": "recipient-bank-card"
+    },
+    "summary/summary": {
+     "stepName": "summary",
+     "subStepName": "summary"
+    }
+   },
+   "stepPaths": {
+    "policies/policies": [
+     "stomatology",
+     "policies"
+    ],
+    "policies/holderInfo": [
+     "stomatology",
+     "holderInfo"
+    ],
+    "quick-compensation/file-upload": [
+     "stomatology",
+     "file-upload"
+    ],
+    "recipient/recipient": [
+     "stomatology",
+     "recipient"
+    ],
+    "recipient/recipient-bank-accaount": [
+     "stomatology",
+     "recipient-bank-accaount"
+    ],
+    "recipient/recipient-bank-card": [
+     "stomatology",
+     "recipient-bank-card"
+    ],
+    "summary/summary": [
+     "stomatology",
+     "summary"
+    ]
+   },
+   "stepTitle": "WIZARD.PRODUCTS.STOMATOLOGYCOMPENSATION.STEPS.SUMMARY.TITLE",
+   "currentStep": "summary/summary",
+   "currentStepName": "summary",
+   "currentSubStepName": "summary",
+   "isFirstStep": false,
+   "isLastStep": true,
+   "visitedSteps": {
+    "policies": {
+     "policies": true,
+     "holderInfo": true
+    },
+    "quick-compensation": {
+     "file-upload": true
+    },
+    "recipient": {
+     "recipient": true,
+     "recipient-bank-accaount": true
+    },
+    "summary": {
+     "summary": true
+    }
+   },
+   "skippedSteps": {
+    "policies": {
+     "policies": true,
+     "holderInfo": false
+    },
+    "quick-compensation": {
+     "file-upload": false
+    },
+    "recipient": {
+     "recipient": false,
+     "recipient-bank-accaount": false
+    },
+    "summary": {
+     "summary": false
+    }
+   }
+  },
+  "client": {
+   "id": 2000001,
+   "guid": "00000000-0000-4000-8000-000000000002",
+   "personalNumber": "00 0000000",
+   "birthDate": "1990-01-01T00:00:00",
+   "firstName": "სახელი",
+   "lastName": "გვარი",
+   "firstNameEn": "name ",
+   "lastNameEn": "surname",
+   "isPhysicalPerson": true,
+   "gender": 1,
+   "citizenship": 185,
+   "contactInfo": {
+    "email": "user@example.com",
+    "mobile": "555000111",
+    "address": "თბილისი"
+   },
+   "personBankAccounts": [],
+   "personLegalType": {
+    "isVip": false
+   },
+   "fullName": "გვარი სახელი",
+   "fullNameEng": "surname name "
+  },
+  "IsWeb": true
+ }
+}

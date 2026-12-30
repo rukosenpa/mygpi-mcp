@@ -510,6 +510,142 @@ def submit_claim(policy_id: int, policy_number: str, quick_compensation_list: li
     return result
 
 
+def _read_json(status_payload):
+    """(status, bytes) -> (status, parsed json or None); no redaction (internal use)."""
+    import json
+    status, payload = status_payload
+    try:
+        return status, json.loads(payload)
+    except (ValueError, TypeError):
+        return status, None
+
+
+@mcp.tool()
+@_auth_safe
+def add_claim_documents(claim_number: str, type_id: int, file_paths: list[str],
+                        comment: str | None = None, backup_dir: str | None = None,
+                        allow_unverified: bool = False, confirm: bool = False) -> dict:
+    """Add documents to an EXISTING claim (what the portal's "edit claim" button does).
+
+    The portal re-submits the claim through POST /compensation with the claim's own
+    claimNo and only the NEW files; the body is rebuilt from GET /compensation/claim-detail
+    exactly like the portal's wizard does (see claims.build_claim_edit_application).
+
+    Dry-run by default: performs read-only GETs (claim detail, person record) and returns
+    the scrubbed body that would be sent; uploads nothing, writes nothing. With confirm=true:
+    optionally backs up the claim's existing attachments to `backup_dir` (0600), uploads the
+    files, posts the edit, polls the result and re-reads the claim to report whether the
+    attachment list grew (appended) or shrank (replaced).
+
+    type_id is the claim's applicationType from list_claims/claim_details: 4 = stomatology
+    (shape verified live), 1 = medical (derived from portal code, needs allow_unverified=true
+    with confirm). Only claims in status 1 (sent) or 3 (needs editing) can be edited.
+    Prefer JPEG/PDF: the portal's own uploader recompresses PNGs heavily, this tool does not."""
+    import json
+    if not file_paths:
+        return {"error": "file_paths is empty"}
+    infos, paths = [], []
+    for fp in file_paths:
+        p, info = claims.attachment_info(fp)
+        if p is None:
+            return info
+        if info["size_bytes"] > claims.MAX_ATTACHMENT_BYTES:
+            return {"error": f"{p.name} is larger than 20MB (portal limit)"}
+        infos.append(info)
+        paths.append(p)
+    status, out = _read_json(_call("GET", "/compensation/claim-detail", {"claimNumber": claim_number,
+                                                                        "type": type_id}))
+    detail = out if isinstance(out, dict) else None  # raw body = the claim itself
+    if status != 200 or not isinstance(detail, dict):
+        return {"error": "could not read the claim", "status": status}
+    problem = claims.check_claim_editable(detail, type_id)
+    if problem:
+        return {"error": problem}
+    if confirm and type_id not in claims.EDIT_VERIFIED_TYPES and not allow_unverified:
+        return {"error": f"editing type {type_id} claims has never been captured live; "
+                         "run the dry-run, then pass allow_unverified=true to proceed"}
+    status, out = _read_json(_call("GET", "/person/getpersonwithcontactinfo",
+                                   {"personId": detail.get("policyHolderId")}))
+    person = out if isinstance(out, dict) else None
+    if status != 200 or not isinstance(person, dict):
+        return {"error": "could not read the person record", "status": status}
+    existing = detail.get("attachmentFiles") or []
+
+    def placeholder(info):
+        ext = Path(info["filename"]).suffix
+        return {"id": "<assigned on upload>", "fileName": info["filename"],
+                "fileExtenction": ext, "length": info["size_bytes"]}
+
+    preview_body = claims.build_claim_edit_application(
+        detail, [placeholder(i) for i in infos], person, comment)
+    if preview_body is None:
+        return {"error": "could not build the claim edit request"}
+    if not client._verbose():
+        preview_body["client"] = "<redacted person record>"
+    preview = _guard(confirm, "add documents to existing claim",
+                     {"POST": "/compensation", "claim": claim_number,
+                      "existing_attachments": [a.get("fileName") for a in existing],
+                      "new_files": [i["filename"] for i in infos],
+                      "note": "the edit sends only the new files; the server is expected to "
+                              "append them to the existing attachments",
+                      "body": preview_body})
+    if preview is not None:
+        return preview
+
+    backed_up = []
+    if backup_dir:
+        for a in existing:
+            ident = a.get("attachmentGuidID") or a.get("attachmentId")
+            dest = Path(backup_dir).expanduser() / str(a.get("fileName") or ident)
+            res = client.download("/attachment/download-attachment", {"id": ident}, str(dest))
+            if res.get("status") != 200:
+                return {"error": f"backup of {a.get('fileName')} failed; nothing was changed",
+                        "backed_up": backed_up}
+            backed_up.append(dest.name)
+
+    uploaded = []
+    for p, info in zip(paths, infos):
+        boundary = "----mygpi" + uuid.uuid4().hex
+        payload = claims.build_multipart(p, p.read_bytes(), boundary, info["content_type"])
+        st, body = _read_json(_call("POST", "/attachment/add", None, None, payload,
+                                    content_type=f"multipart/form-data; boundary={boundary}",
+                                    headers=WRITE_HEADERS))
+        data = body  # raw body = [ {id, fileName, ...} ]
+        rec = data[0] if isinstance(data, list) and data else None
+        if st != 200 or not isinstance(rec, dict) or "id" not in rec:
+            return {"error": f"upload of {p.name} failed; the claim was NOT changed",
+                    "status": st, "uploaded_so_far": [u.get("fileName") for u in uploaded]}
+        uploaded.append(rec)
+
+    application = claims.build_claim_edit_application(detail, uploaded, person, comment)
+    result = _post("/compensation", application, headers=WRITE_HEADERS)
+    guid = result.get("data")
+    if (result.get("status") == 200 and isinstance(guid, str)
+            and len(guid) == 36 and guid.count("-") == 4):
+        try:
+            result = {**result, "submission_result": claim_submission_result(guid)}
+        except Exception:
+            pass
+    result["uploaded"] = [{"id": u.get("id"), "fileName": u.get("fileName")} for u in uploaded]
+    if backed_up:
+        result["backed_up"] = backed_up
+    # Verify rather than assume: did the server append or replace?
+    st, after_out = _read_json(_call("GET", "/compensation/claim-detail",
+                                     {"claimNumber": claim_number, "type": type_id}))
+    after = after_out.get("attachmentFiles") if isinstance(after_out, dict) else None
+    if isinstance(after, list):
+        names_after = [a.get("fileName") for a in after]
+        result["verification"] = {
+            "attachments_before": len(existing), "attachments_after": len(after),
+            "new_files_present": all(u.get("fileName") in names_after for u in uploaded),
+            "existing_kept": all(a.get("fileName") in names_after for a in existing),
+        }
+        if not result["verification"]["existing_kept"]:
+            result["warning"] = ("the server REPLACED the attachment list instead of appending; "
+                                 "re-add the previous files" + (" from backup_dir" if backed_up else ""))
+    return result
+
+
 def main() -> None:
     mcp.run()
 
